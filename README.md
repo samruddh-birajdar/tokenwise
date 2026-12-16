@@ -2,6 +2,8 @@
 
 TokenWise helps teams estimate their current LLM API spend and explore potential savings from model routing, batch processing, prompt caching and committed capacity. It includes a manual workload form, optional AI-assisted workload extraction, a deterministic TypeScript cost engine and shareable report support.
 
+![TokenWise Architecture](./architecture.svg)
+
 ## Stack
 
 - React, TypeScript and Vite
