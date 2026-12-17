@@ -206,3 +206,10 @@ it('keeps the optimized cost equal to baseline minus each sequential saving', ()
     result.baselineMonthlyCost - recordedSavings
   )
 })
+it('chooses the cache TTL with the lowest estimated monthly write cost', () => {
+  const result = calculateWorkloadCost(sampleWorkload)
+
+  // Only 20% of requests remain on Astra after illustrative routing.
+  // The 720-minute option costs less across the estimated write windows.
+  expect(result.savings.caching).toBeCloseTo(96.32)
+})

@@ -47,18 +47,25 @@ function eligibleTiers(quality: ValidatedWorkload['qualityRequirement']): ModelT
 function modelCost(workload: ValidatedWorkload, model: Model, requests = workload.monthlyRequests): ModelCost | null {
   const pricing = model.pricing.standard
   if (pricing.inputPriceUsd === null || pricing.outputPriceUsd === null) return null
+
   const input = requests * workload.avgInputTokens / TOKENS_PER_MILLION * pricing.inputPriceUsd
   const output = requests * workload.avgOutputTokens / TOKENS_PER_MILLION * pricing.outputPriceUsd
   const provider = providers.find((item) => item.models.some((entry) => entry.id === model.id))
+
   return {
-    provider: provider?.name ?? 'Unknown', modelId: model.id, modelName: model.name,
-    tier: model.tier, monthlyInputCost: input, monthlyOutputCost: output,
+    provider: provider?.name ?? 'Unknown',
+    modelId: model.id,
+    modelName: model.name,
+    tier: model.tier,
+    monthlyInputCost: input,
+    monthlyOutputCost: output,
     monthlyTotal: input + output,
   }
 }
 
 function totalAtSchedule(workload: ValidatedWorkload, schedule: PricingSchedule, requests: number): number | null {
   if (schedule.inputPriceUsd === null || schedule.outputPriceUsd === null) return null
+
   return requests * (
     workload.avgInputTokens * schedule.inputPriceUsd +
     workload.avgOutputTokens * schedule.outputPriceUsd
@@ -68,27 +75,51 @@ function totalAtSchedule(workload: ValidatedWorkload, schedule: PricingSchedule,
 /** Batch and synchronous traffic are separate request populations. */
 function batchSavings(workload: ValidatedWorkload, model: Model, requests: number): number {
   if (!model.pricing.batch || requests <= 0) return 0
+
   const standard = totalAtSchedule(workload, model.pricing.standard, requests)
   const batch = totalAtSchedule(workload, model.pricing.batch, requests)
+
   return standard === null || batch === null ? 0 : Math.max(0, standard - batch)
 }
 
-/** Conservative estimate: one cache write per TTL window, with cache reads on repeated-prefix tokens. */
+/** Estimates cache savings using the lowest estimated monthly cache-write cost. */
 function cacheSavings(workload: ValidatedWorkload, model: Model, requests: number): number {
   const pricing = model.pricing.standard
   const cachedPrice = pricing.cachedInputPriceUsd
   const writes = pricing.cacheWriteOptions
   const inputPrice = pricing.inputPriceUsd
+
   if (cachedPrice == null || inputPrice == null || !writes?.length || requests <= 0) return 0
+
   const repeatedShare = workload.repeatedPrefixPercent / 100
   if (repeatedShare <= 0) return 0
 
   const repeatedTokens = requests * workload.avgInputTokens * repeatedShare
   const normalCost = repeatedTokens / TOKENS_PER_MILLION * inputPrice
   const readCost = repeatedTokens / TOKENS_PER_MILLION * cachedPrice
-  const writeOption = [...writes].sort((a, b) => a.priceUsd - b.priceUsd)[0]
-  const estimatedWrites = Math.min(requests, Math.ceil(MINUTES_PER_MONTH / writeOption.ttlMinutes))
-  const writeCost = estimatedWrites * workload.avgInputTokens * repeatedShare / TOKENS_PER_MILLION * writeOption.priceUsd
+
+  const writeOptions = writes.map((option) => ({
+    option,
+    estimatedWrites: Math.min(
+      requests,
+      Math.ceil(MINUTES_PER_MONTH / option.ttlMinutes),
+    ),
+  }))
+
+  const cheapestOption = writeOptions.reduce((best, current) => {
+    const currentCost = current.estimatedWrites * current.option.priceUsd
+    const bestCost = best.estimatedWrites * best.option.priceUsd
+
+    return currentCost < bestCost ? current : best
+  })
+
+  const writeCost =
+    cheapestOption.estimatedWrites *
+    workload.avgInputTokens *
+    repeatedShare /
+    TOKENS_PER_MILLION *
+    cheapestOption.option.priceUsd
+
   return Math.max(0, normalCost - readCost - writeCost)
 }
 
@@ -98,6 +129,7 @@ function findModel(providerId: string, modelId: string): Model | undefined {
 
 function optionsFor(workload: ValidatedWorkload): ModelCost[] {
   const tiers = eligibleTiers(workload.qualityRequirement)
+
   return providers.flatMap((provider) => provider.models)
     .filter((model) => model.active && tiers.includes(model.tier))
     .map((model) => modelCost(workload, model))
@@ -107,19 +139,26 @@ function optionsFor(workload: ValidatedWorkload): ModelCost[] {
 
 function errorResult(workload: ValidatedWorkload, message: string): WorkloadCostResult {
   return {
-    workloadId: workload.id, currentModel: null, recommendations: [],
-    baselineMonthlyCost: 0, optimizedMonthlyCost: 0, monthlySavings: 0,
+    workloadId: workload.id,
+    currentModel: null,
+    recommendations: [],
+    baselineMonthlyCost: 0,
+    optimizedMonthlyCost: 0,
+    monthlySavings: 0,
     annualSavings: 0,
     savings: { modelRouting: 0, batch: 0, caching: 0, meterline: 0 },
-    assumptions: [], error: message,
+    assumptions: [],
+    error: message,
   }
 }
 
 export function calculateWorkloadCost(workload: ValidatedWorkload): WorkloadCostResult {
   const currentModelDefinition = findModel(workload.provider, workload.model)
+
   if (!currentModelDefinition || !currentModelDefinition.active) {
     return errorResult(workload, 'The selected provider or active model could not be found.')
   }
+
   const currentCost = modelCost(workload, currentModelDefinition)
   if (!currentCost) return errorResult(workload, 'Pricing is unavailable for the selected model.')
 
@@ -127,6 +166,7 @@ export function calculateWorkloadCost(workload: ValidatedWorkload): WorkloadCost
   const alternativeCost = options.find((option) =>
     option.modelId !== currentModelDefinition.id && option.monthlyTotal < currentCost.monthlyTotal
   )
+
   const alternativeModel = alternativeCost ? findModel(
     providers.find((provider) => provider.models.some((model) => model.id === alternativeCost.modelId))?.id ?? '',
     alternativeCost.modelId,
@@ -144,16 +184,19 @@ export function calculateWorkloadCost(workload: ValidatedWorkload): WorkloadCost
     const cost = modelCost(workload, allocation.model, allocation.requests)
     return sum + (cost?.monthlyTotal ?? 0)
   }, 0)
+
   const routing = Math.max(0, currentCost.monthlyTotal - routedBaseCost)
 
   // Batch traffic and synchronous traffic are disjoint, so caching is never
   // applied to requests already receiving batch pricing.
   const batchRequests = workload.monthlyRequests * workload.batchEligiblePercent / 100
   const synchronousRequests = workload.monthlyRequests - batchRequests
+
   const batch = allocations.reduce((sum, allocation) => {
     const share = allocation.requests / workload.monthlyRequests
     return sum + batchSavings(workload, allocation.model, batchRequests * share)
   }, 0)
+
   const caching = allocations.reduce((sum, allocation) => {
     const share = allocation.requests / workload.monthlyRequests
     return sum + cacheSavings(workload, allocation.model, synchronousRequests * share)
@@ -186,7 +229,7 @@ export function calculateWorkloadCost(workload: ValidatedWorkload): WorkloadCost
         : 'No cheaper eligible alternative was found for the selected quality tier.',
       'Batch pricing is applied only to the stated batch-eligible request share.',
       'Caching is estimated only on synchronous requests; batch-eligible requests are excluded to prevent overlap.',
-      'Cache-write cost uses the cheapest published cache-write option and estimates one write per TTL window. Actual cache hit rates and prompt lifetimes may differ.',
+      'Cache-write cost selects the lowest estimated monthly cost across published TTL options, assuming one write per TTL window. Actual cache hit rates and prompt lifetimes may differ.',
       'Meterline committed capacity is an illustrative 20% discount applied once to spend remaining after other levers.',
       'Savings levers are applied sequentially and capped by the remaining spend; estimates are not a provider quote.',
     ],
@@ -199,6 +242,8 @@ export function calculateAllWorkloadCosts(workloads: ValidatedWorkload[]): Workl
 
 export function formatUsd(amount: number): string {
   return new Intl.NumberFormat('en-US', {
-    style: 'currency', currency: 'USD', maximumFractionDigits: 2,
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 2,
   }).format(amount)
 }

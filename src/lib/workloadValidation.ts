@@ -28,6 +28,9 @@ export function validateWorkloads(workloads: Workload[]) {
     if (!model) {
       messages.push('Select a valid model.')
     }
+    else if (!model.active) {
+      messages.push('The selected model is currently unavailable.')
+    }
 
     const requests = Number(workload.monthlyRequests)
     const inputTokens = Number(workload.avgInputTokens)
