@@ -6,6 +6,9 @@ export type WorkloadError = {
   messages: string[]
 }
 
+export const MAX_MONTHLY_REQUESTS = 1_000_000_000
+export const MAX_TOKENS_PER_REQUEST = 1_000_000
+
 export function validateWorkloads(workloads: Workload[]) {
   const errors: WorkloadError[] = []
   const validated: ValidatedWorkload[] = []
@@ -40,26 +43,35 @@ export function validateWorkloads(workloads: Workload[]) {
 
     if (
       workload.monthlyRequests.trim() === '' ||
-      !Number.isInteger(requests) ||
-      requests <= 0
+      !Number.isSafeInteger(requests) ||
+      requests <= 0 ||
+      requests > MAX_MONTHLY_REQUESTS
     ) {
-      messages.push('Monthly requests must be a positive whole number.')
+      messages.push(
+        `Monthly requests must be a positive whole number no greater than ${MAX_MONTHLY_REQUESTS.toLocaleString()}.`,
+      )
     }
 
     if (
       workload.avgInputTokens.trim() === '' ||
-      !Number.isInteger(inputTokens) ||
-      inputTokens < 0
+      !Number.isSafeInteger(inputTokens) ||
+      inputTokens < 0 ||
+      inputTokens > MAX_TOKENS_PER_REQUEST
     ) {
-      messages.push('Average input tokens must be zero or greater.')
+      messages.push(
+        `Average input tokens must be between 0 and ${MAX_TOKENS_PER_REQUEST.toLocaleString()}.`,
+      )
     }
 
     if (
       workload.avgOutputTokens.trim() === '' ||
-      !Number.isInteger(outputTokens) ||
-      outputTokens < 0
+      !Number.isSafeInteger(outputTokens) ||
+      outputTokens < 0 ||
+      outputTokens > MAX_TOKENS_PER_REQUEST
     ) {
-      messages.push('Average output tokens must be zero or greater.')
+      messages.push(
+        `Average output tokens must be between 0 and ${MAX_TOKENS_PER_REQUEST.toLocaleString()}.`,
+      )
     }
 
     if (!workload.taskType) {

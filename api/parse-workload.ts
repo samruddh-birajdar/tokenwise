@@ -2,11 +2,25 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { neon } from '@neondatabase/serverless'
 import { createHash } from 'node:crypto'
 import { providers } from '../src/data/models'
+import {
+  getGroqCompletionContent,
+  validateAIWorkloads,
+} from '../src/lib/aiIntakeValidation'
 
 const DAILY_CAP_USD = 5
 const MAX_DESCRIPTION_LENGTH = 4000
+const MAX_REQUEST_BYTES = 32 * 1024
 const MAX_INPUT_TOKENS = 6000
 const MAX_OUTPUT_TOKENS = 1500
+const UPSTREAM_TIMEOUT_MS = 12000
+
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: '32kb',
+    },
+  },
+}
 
 function getIp(req: VercelRequest) {
   return (req.headers['x-forwarded-for'] || 'unknown')
@@ -15,25 +29,10 @@ function getIp(req: VercelRequest) {
     .trim()
 }
 
-function hashIp(ip: string) {
+function hashIp(ip: string, secret: string) {
   return createHash('sha256')
-    .update(`${process.env.IP_HASH_SECRET || 'tokenwise'}:${ip}`)
+    .update(`${secret}:${ip}`)
     .digest('hex')
-}
-
-function validInteger(value: unknown) {
-  return value === null ||
-    (typeof value === 'number' &&
-      Number.isSafeInteger(value) &&
-      value >= 0)
-}
-
-function validPercent(value: unknown) {
-  return value === null ||
-    (typeof value === 'number' &&
-      Number.isFinite(value) &&
-      value >= 0 &&
-      value <= 100)
 }
 
 export default async function handler(
@@ -46,6 +45,17 @@ export default async function handler(
     return res.status(405).json({ error: 'Method not allowed.' })
   }
 
+  const contentLength = req.headers['content-length']
+  if (
+    typeof contentLength === 'string' &&
+    Number.isFinite(Number(contentLength)) &&
+    Number(contentLength) > MAX_REQUEST_BYTES
+  ) {
+    return res.status(413).json({
+      error: 'Request is too large. Keep the description under 4,000 characters.',
+    })
+  }
+
   try {
     const databaseUrl = process.env.DATABASE_URL
     const apiKey = process.env.GROQ_API_KEY
@@ -53,9 +63,15 @@ export default async function handler(
     const inputPrice = Number(process.env.GROQ_INPUT_USD_PER_MILLION)
     const outputPrice = Number(process.env.GROQ_OUTPUT_USD_PER_MILLION)
 
-    if (!databaseUrl || !apiKey || !model ||
-        !Number.isFinite(inputPrice) || inputPrice <= 0 ||
-        !Number.isFinite(outputPrice) || outputPrice <= 0) {
+    if (
+      !databaseUrl ||
+      !apiKey ||
+      !model ||
+      !Number.isFinite(inputPrice) ||
+      inputPrice <= 0 ||
+      !Number.isFinite(outputPrice) ||
+      outputPrice <= 0
+    ) {
       return res.status(503).json({
         error: 'AI intake is not configured. Please use the manual form.',
       })
@@ -74,7 +90,10 @@ export default async function handler(
     }
 
     const sql = neon(databaseUrl)
-    const ipHash = hashIp(getIp(req))
+    const ipHash = hashIp(
+      getIp(req),
+      process.env.IP_HASH_SECRET || apiKey,
+    )
 
     // Maximum 10 AI intake requests per IP per hour.
     const rateRows = await sql`
@@ -109,12 +128,12 @@ export default async function handler(
       })
     }
 
-    const catalogue = providers.map(provider => ({
+    const catalogue = providers.map((provider) => ({
       id: provider.id,
       name: provider.name,
       models: provider.models
-        .filter(item => item.active)
-        .map(item => ({
+        .filter((item) => item.active)
+        .map((item) => ({
           id: item.id,
           name: item.name,
         })),
@@ -147,7 +166,10 @@ Rules:
 - If the provider or model is unknown, use an empty string.
 - Never invent exact usage numbers.
 - Use null for unknown numeric values.
+- monthlyRequests must be a whole number from 1 to 1000000000, or null.
+- avgInputTokens and avgOutputTokens must be whole numbers from 0 to 1000000, or null.
 - Mark every estimated or assumed field in inferredFields.
+- inferredFields may contain only workload field names from the structure above.
 - taskType must be one of:
   customer-support, code-generation, data-extraction,
   content-generation, reasoning, other.
@@ -158,12 +180,14 @@ Rules:
 `
 
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 12000)
+    const timeout = setTimeout(
+      () => controller.abort(),
+      UPSTREAM_TIMEOUT_MS,
+    )
 
-    let groqResponse: Response
-
+    let completion: unknown
     try {
-      groqResponse = await fetch(
+      const groqResponse = await fetch(
         'https://api.groq.com/openai/v1/chat/completions',
         {
           method: 'POST',
@@ -186,120 +210,54 @@ Rules:
           signal: controller.signal,
         },
       )
+
+      if (!groqResponse.ok) {
+        console.error('Groq request failed with status:', groqResponse.status)
+        return res.status(502).json({
+          error: 'AI intake could not process this description. Please use the manual form.',
+        })
+      }
+
+      completion = await groqResponse.json() as unknown
+    } catch {
+      if (controller.signal.aborted) {
+        return res.status(504).json({
+          error: 'AI intake timed out. Please try again or use the manual form.',
+        })
+      }
+
+      console.error('Groq request failed.')
+      return res.status(502).json({
+        error: 'AI intake could not process this description. Please use the manual form.',
+      })
     } finally {
       clearTimeout(timeout)
     }
 
-    if (!groqResponse.ok) {
-      console.error('Groq request failed:', groqResponse.status)
+    const content = getGroqCompletionContent(completion)
+    if (content === null) {
       return res.status(502).json({
-        error: 'AI intake could not process this description. Please use the manual form.',
+        error: 'AI returned an empty or malformed response. Please use the manual form.',
       })
     }
 
-    const completion = await groqResponse.json()
-    const content = completion.choices?.[0]?.message?.content
-
-    if (typeof content !== 'string') {
-      return res.status(502).json({
-        error: 'AI returned an empty response. Please use the manual form.',
-      })
-    }
-
-    let parsed: { workloads?: unknown }
-
+    let parsed: unknown
     try {
-      parsed = JSON.parse(content)
+      parsed = JSON.parse(content) as unknown
     } catch {
       return res.status(502).json({
         error: 'AI returned invalid data. Please use the manual form.',
       })
     }
 
-    if (
-      !Array.isArray(parsed.workloads) ||
-      parsed.workloads.length < 1 ||
-      parsed.workloads.length > 10
-    ) {
-      return res.status(502).json({
-        error: 'AI returned an invalid workload list. Please use the manual form.',
-      })
+    const validation = validateAIWorkloads(parsed)
+    if (validation.error) {
+      return res.status(502).json({ error: validation.error })
     }
 
-    const taskTypes = [
-      'customer-support',
-      'code-generation',
-      'data-extraction',
-      'content-generation',
-      'reasoning',
-      'other',
-    ]
-
-    const qualities = ['basic', 'balanced', 'advanced']
-
-    const normalized = []
-    const workloadLines = parsed.workloads as unknown[]
-
-    for (const rawLine of workloadLines) {
-      if (!rawLine || typeof rawLine !== 'object' || Array.isArray(rawLine)) {
-        return res.status(502).json({ error: 'Invalid AI workload item.' })
-      }
-
-      const line = rawLine as Record<string, unknown>
-
-      const provider = providers.find(p => p.id === line.provider)
-
-      if (line.provider && !provider) {
-        return res.status(502).json({ error: 'AI returned an unknown provider.' })
-      }
-
-      const modelValid = provider?.models.some(
-        m => m.id === line.model && m.active,
-      ) ?? false
-
-      if (line.model && !modelValid) {
-        return res.status(502).json({ error: 'AI returned an unknown model.' })
-      }
-
-      if (
-        !validInteger(line.monthlyRequests) ||
-        (typeof line.monthlyRequests === 'number' && line.monthlyRequests < 1) ||
-        !validInteger(line.avgInputTokens) ||
-        !validInteger(line.avgOutputTokens) ||
-        !validPercent(line.repeatedPrefixPercent) ||
-        !validPercent(line.batchEligiblePercent) ||
-        typeof line.taskType !== 'string' ||
-        !taskTypes.includes(line.taskType) ||
-        typeof line.qualityRequirement !== 'string' ||
-        !qualities.includes(line.qualityRequirement) ||
-        (line.inferredFields !== undefined &&
-          (!Array.isArray(line.inferredFields) ||
-            !line.inferredFields.every((field: unknown) => typeof field === 'string')))
-      ) {
-        return res.status(502).json({
-          error: 'AI returned invalid workload values. Please use the manual form.',
-        })
-      }
-
-      normalized.push({
-        provider: line.provider,
-        model: modelValid ? line.model : '',
-        monthlyRequests: line.monthlyRequests,
-        avgInputTokens: line.avgInputTokens,
-        avgOutputTokens: line.avgOutputTokens,
-        taskType: line.taskType,
-        qualityRequirement: line.qualityRequirement,
-        repeatedPrefixPercent: line.repeatedPrefixPercent,
-        batchEligiblePercent: line.batchEligiblePercent,
-        inferredFields: Array.isArray(line.inferredFields)
-          ? line.inferredFields.filter((field): field is string => typeof field === 'string')
-          : [],
-      })
-    }
-
-    return res.status(200).json({ workloads: normalized })
-  } catch (error) {
-    console.error('Parse workload error:', error)
+    return res.status(200).json({ workloads: validation.workloads })
+  } catch {
+    console.error('Parse workload backend failure.')
 
     return res.status(500).json({
       error: 'AI intake is temporarily unavailable. Please use the manual form.',

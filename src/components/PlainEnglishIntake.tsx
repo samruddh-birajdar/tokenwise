@@ -1,7 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Workload } from '../types/workload'
 import { providers } from '../data/models'
-import { validateAIWorkloads, type AIWorkloadLine } from '../lib/aiIntakeValidation'
+import {
+  parseAIIntakeResponseBody,
+  validateAIWorkloads,
+  type AIWorkloadLine,
+} from '../lib/aiIntakeValidation'
 
 type Props = { onImport: (workloads: Workload[]) => void }
 
@@ -21,8 +25,14 @@ export default function PlainEnglishIntake({ onImport }: Props) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState<ParsedLine[] | null>(null)
+  const requestInProgress = useRef(false)
 
   async function extract() {
+    if (requestInProgress.current) return
+
+    setPreview(null)
+    setMessage('')
+
     if (description.trim().length < 5) {
       setMessage('Please describe your workload in at least 5 characters.')
       return
@@ -33,29 +43,43 @@ export default function PlainEnglishIntake({ onImport }: Props) {
       return
     }
 
+    requestInProgress.current = true
     setBusy(true)
-    setMessage('')
-    setPreview(null)
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 15000)
 
     try {
       const response = await fetch('/api/parse-workload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ description }),
+        signal: controller.signal,
       })
 
-      const payload: unknown = await response.json()
+      const { payload, validJson } = parseAIIntakeResponseBody(
+        await response.text(),
+      )
 
       if (!response.ok) {
         const errorMessage =
-          payload &&
+          validJson &&
+          payload !== null &&
           typeof payload === 'object' &&
+          !Array.isArray(payload) &&
           'error' in payload &&
           typeof payload.error === 'string'
             ? payload.error
-            : 'AI intake failed. Please use the manual form.'
+            : response.status === 504
+              ? 'AI intake timed out. Please try again or use the manual form.'
+              : 'AI intake returned an unreadable error response. Please use the manual form.'
 
         throw new Error(errorMessage)
+      }
+
+      if (!validJson) {
+        throw new Error(
+          'The server returned an unreadable response. Please use the manual form.',
+        )
       }
 
       const validation = validateAIWorkloads(payload)
@@ -69,12 +93,22 @@ export default function PlainEnglishIntake({ onImport }: Props) {
         'Review the extracted values below. Fields marked as inferred were estimated by AI.',
       )
     } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : 'AI intake failed. Please use the manual form.',
-      )
+      if (error instanceof Error && error.name === 'AbortError') {
+        setMessage('AI intake timed out. Please try again or use the manual form.')
+      } else if (error instanceof TypeError) {
+        setMessage(
+          'Could not connect to AI intake. Check your connection or use the manual form.',
+        )
+      } else {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : 'AI intake failed. Please use the manual form.',
+        )
+      }
     } finally {
+      clearTimeout(timeout)
+      requestInProgress.current = false
       setBusy(false)
     }
   }
