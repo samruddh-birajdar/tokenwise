@@ -153,19 +153,20 @@ function WorkloadForm() {
     <section className="workload-section">
       <div className="section-heading">
         <div>
-          <span className="step-label">STEP 01</span>
-          <h2>Define your workload</h2>
+          <span className="step-label">01 / WORKLOAD INPUT</span>
+          <h2>Start with your workload</h2>
           <p>
-            Tell us how you're currently using large language models.
+            Add the details that shape your monthly AI spend.
           </p>
         </div>
 
-        <span className="required-label">Required information</span>
+        <span className="required-label">Manual entries save in this browser</span>
       </div>
 
       <PlainEnglishIntake onImport={(imported) => { setWorkloads(imported); setValidationErrors({}); setResults(null) }} />
 
       <form onSubmit={handleValidation} noValidate>
+        <div className="entry-divider">Or enter details manually</div>
         {workloads.map((workload, index) => {
           const currentProvider = providers.find(
             (provider) => provider.id === workload.provider
@@ -183,21 +184,14 @@ function WorkloadForm() {
 
                 <div>
                   <h3>Workload configuration</h3>
-                  <p>Describe one model workload.</p>
+                  <p>One provider and model with a shared usage pattern.</p>
                 </div>
 
                 {workloads.length > 1 && (
                   <button
                     type="button"
+                    className="remove-workload"
                     onClick={() => removeWorkload(workload.id)}
-                    style={{
-                      marginLeft: 'auto',
-                      background: 'transparent',
-                      border: '1px solid rgba(148, 163, 184, 0.25)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: '#e8edf5',
-                    }}
                   >
                     Remove
                   </button>
@@ -423,14 +417,7 @@ function WorkloadForm() {
               </div>
 
               {errors.length > 0 && (
-                <div
-                  role="alert"
-                  style={{
-                    marginTop: '16px',
-                    color: '#e47777',
-                    fontSize: '13px',
-                  }}
-                >
+                <div className="field-error" role="alert">
                   {errors.map((error) => (
                     <p key={error}>• {error}</p>
                   ))}
@@ -455,9 +442,9 @@ function WorkloadForm() {
           </button>
         </div>
 
-        <div style={{ marginTop: '20px' }}>
-          <button type="submit" className="add-workload">
-            Calculate my savings →
+        <div className="calculate-row">
+          <button type="submit" className="calculate-button">
+            Calculate cost analysis <span aria-hidden="true">→</span>
           </button>
         </div>
       </form>
@@ -465,61 +452,72 @@ function WorkloadForm() {
       {results && (
         <section
           aria-live="polite"
-          style={{ marginTop: '48px' }}
           className="results-section"
+          id="results"
         >
           <div className="section-heading">
             <div>
-              <span className="step-label">STEP 02</span>
-              <h2>Your cost analysis</h2>
+              <span className="step-label">02 / COST ANALYSIS</span>
+              <h2>Your monthly economics</h2>
               <p>
-                Estimated monthly costs and potential optimization savings.
+                A model-by-model view of current spend and estimated savings.
               </p>
             </div>
           </div>
 
           {successfulResults.length === 0 ? (
-            <p role="alert">
+            <p className="unavailable-message" role="alert">
               We couldn't calculate these workloads because pricing is
               unavailable for the selected models.
             </p>
           ) : (
             <>
+              <div className="analysis-summary">
+                <div className="summary-primary">
+                  <span className="summary-label">Potential monthly savings</span>
+                  <strong>{formatUsd(totalMonthlySavings)}</strong>
+                  <small>Estimated across {successfulResults.length} priced workload{successfulResults.length === 1 ? '' : 's'}</small>
+                </div>
+                <div className="summary-metric">
+                  <span className="summary-label">Current monthly spend</span>
+                  <strong>{formatUsd(totalCurrentSpend)}</strong>
+                </div>
+                <div className="summary-metric savings">
+                  <span className="summary-label">Potential annual savings</span>
+                  <strong>{formatUsd(totalAnnualSavings)}</strong>
+                </div>
+              </div>
+
               <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-                  gap: '16px',
-                  marginBottom: '28px',
-                }}
+                className="spend-comparison"
+                aria-label={`Optimized monthly spend ${formatUsd(totalOptimizedSpend)} compared with current spend ${formatUsd(totalCurrentSpend)}`}
               >
-                <div className="workload-card">
-                  <p style={{ color: '#8995a8' }}>Current monthly spend</p>
-                  <h2>{formatUsd(totalCurrentSpend)}</h2>
+                <div className="comparison-labels">
+                  <span>Optimized monthly spend <strong>{formatUsd(totalOptimizedSpend)}</strong></span>
+                  <span>Current monthly spend <strong>{formatUsd(totalCurrentSpend)}</strong></span>
                 </div>
-
-                <div className="workload-card">
-                  <p style={{ color: '#8995a8' }}>Optimized monthly spend</p>
-                  <h2>{formatUsd(totalOptimizedSpend)}</h2>
-                </div>
-
-                <div className="workload-card">
-                  <p style={{ color: '#8995a8' }}>Potential monthly savings</p>
-                  <h2 style={{ color: '#54d6a0' }}>
-                    {formatUsd(totalMonthlySavings)}
-                  </h2>
-                </div>
-
-                <div className="workload-card">
-                  <p style={{ color: '#8995a8' }}>Potential annual savings</p>
-                  <h2 style={{ color: '#54d6a0' }}>
-                    {formatUsd(totalAnnualSavings)}
-                  </h2>
+                <div
+                  className="comparison-track"
+                  role="img"
+                  aria-label={`${totalCurrentSpend > 0 ? Math.round((totalOptimizedSpend / totalCurrentSpend) * 100) : 0}% of current spend remains after estimated optimizations`}
+                >
+                  <div
+                    className="comparison-fill"
+                    style={{
+                      width: `${totalCurrentSpend > 0 ? Math.min(100, Math.max(0, (totalOptimizedSpend / totalCurrentSpend) * 100)) : 0}%`,
+                    }}
+                  />
                 </div>
               </div>
 
               <div className="workload-card savings-chart-card">
-                <div className="chart-heading"><div><h3>Where your savings come from</h3><p>Estimated monthly savings by optimization lever.</p></div><span>USD / month</span></div>
+                <div className="chart-heading">
+                  <div>
+                    <h3>Where savings come from</h3>
+                    <p>Estimated monthly savings by optimization lever.</p>
+                  </div>
+                  <span>USD / month</span>
+                </div>
                 <div className="savings-chart">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={[
@@ -528,11 +526,11 @@ function WorkloadForm() {
                       { lever: 'Caching', amount: successfulResults.reduce((sum, item) => sum + item.savings.caching, 0) },
                       { lever: 'Meterline', amount: successfulResults.reduce((sum, item) => sum + item.savings.meterline, 0) },
                     ]} margin={{ top: 12, right: 18, left: 8, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,.12)" vertical={false} />
-                      <XAxis dataKey="lever" stroke="#8995a8" tickLine={false} axisLine={false} />
-                      <YAxis stroke="#8995a8" tickLine={false} axisLine={false} tickFormatter={(value: number) => `$${value}`} />
-                      <Tooltip formatter={(value) => formatUsd(Number(value))} contentStyle={{ background: '#101827', border: '1px solid rgba(148,163,184,.2)', borderRadius: 8, color: '#e8edf5' }} />
-                      <Bar dataKey="amount" fill="#54d6e8" radius={[6, 6, 0, 0]} maxBarSize={58} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e9eee7" vertical={false} />
+                      <XAxis dataKey="lever" stroke="#718077" tickLine={false} axisLine={false} tick={{ fontSize: 10 }} />
+                      <YAxis stroke="#718077" tickLine={false} axisLine={false} tick={{ fontSize: 9 }} tickFormatter={(value: number) => `$${value}`} />
+                      <Tooltip formatter={(value) => formatUsd(Number(value))} contentStyle={{ background: '#fff', border: '1px solid #dfe6dc', borderRadius: 6, color: '#1c2b26', fontSize: 11 }} />
+                      <Bar dataKey="amount" fill="#56876b" radius={[5, 5, 0, 0]} maxBarSize={58} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -540,9 +538,8 @@ function WorkloadForm() {
 
               {successfulResults.map((result, index) => (
                 <div
-                  className="workload-card"
+                  className="workload-card breakdown-card"
                   key={result.workloadId}
-                  style={{ marginBottom: '20px' }}
                 >
                   <div className="card-heading">
                     <div className="card-number">
@@ -558,51 +555,22 @@ function WorkloadForm() {
                     </div>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-                      gap: '16px',
-                      marginTop: '22px',
-                    }}
-                  >
+                  <div className="breakdown-metrics">
                     <div>
-                      <p style={{ color: '#8995a8', fontSize: '13px' }}>
-                        Current cost
-                      </p>
-                      <strong>
-                        {formatUsd(result.baselineMonthlyCost)}
-                      </strong>
+                      <span>Current cost</span>
+                      <strong>{formatUsd(result.baselineMonthlyCost)}</strong>
                     </div>
-
                     <div>
-                      <p style={{ color: '#8995a8', fontSize: '13px' }}>
-                        Optimized cost
-                      </p>
-                      <strong>
-                        {formatUsd(result.optimizedMonthlyCost)}
-                      </strong>
+                      <span>Optimized cost</span>
+                      <strong>{formatUsd(result.optimizedMonthlyCost)}</strong>
                     </div>
-
                     <div>
-                      <p style={{ color: '#8995a8', fontSize: '13px' }}>
-                        Monthly savings
-                      </p>
-                      <strong style={{ color: '#54d6a0' }}>
-                        {formatUsd(result.monthlySavings)}
-                      </strong>
+                      <span>Monthly savings</span>
+                      <strong className="positive">{formatUsd(result.monthlySavings)}</strong>
                     </div>
                   </div>
 
-                  <hr
-                    style={{
-                      border: 0,
-                      borderTop: '1px solid rgba(148, 163, 184, 0.13)',
-                      margin: '24px 0',
-                    }}
-                  />
-
-                  <h3>Savings opportunities</h3>
+                  <h3 className="subsection-title">Savings opportunities</h3>
 
                   {(
                     [
@@ -612,82 +580,45 @@ function WorkloadForm() {
                       ['Meterline capacity', result.savings.meterline],
                     ] as [string, number][]
                   ).map(([label, amount]) => (
-                    <div
-                      key={label}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        gap: '16px',
-                        padding: '10px 0',
-                        borderBottom: '1px solid rgba(148, 163, 184, 0.08)',
-                      }}
-                    >
-                      <span style={{ color: '#aab5c5' }}>{label}</span>
-                      <strong style={{ color: '#54d6a0' }}>
+                    <div className="opportunity-row" key={label}>
+                      <span>{label}</span>
+                      <strong>
                         {formatUsd(amount)}
                       </strong>
                     </div>
                   ))}
 
-                  <div style={{ marginTop: '24px' }}>
-                    <h3>Recommended models</h3>
+                  <div>
+                    <h3 className="subsection-title">Recommended models</h3>
 
                     {result.recommendations.length === 0 ? (
                       <p>No priced alternatives are currently available.</p>
                     ) : (
                       result.recommendations.map((model, modelIndex) => (
                         <div
+                          className={`recommendation-row${modelIndex === 0 ? ' featured' : ''}`}
                           key={model.modelId}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            flexWrap: 'wrap',
-                            gap: '12px',
-                            padding: '14px',
-                            marginTop: '10px',
-                            border: '1px solid rgba(148, 163, 184, 0.13)',
-                            borderRadius: '10px',
-                            background:
-                              modelIndex === 0
-                                ? 'rgba(84, 214, 232, 0.06)'
-                                : 'transparent',
-                          }}
                         >
                           <div>
                             <strong>{model.modelName}</strong>
-                            <p
-                              style={{
-                                color: '#8995a8',
-                                fontSize: '12px',
-                                margin: '4px 0 0',
-                              }}
-                            >
+                            <p>
                               {model.provider} · {model.tier}
                             </p>
                           </div>
 
-                          <strong>{formatUsd(model.monthlyTotal)}/mo</strong>
+                          <strong className="recommendation-cost">{formatUsd(model.monthlyTotal)}/mo</strong>
                         </div>
                       ))
                     )}
                   </div>
 
-                  <div style={{ marginTop: '24px' }}>
-                    <h3>Calculation assumptions</h3>
-
-                    {result.assumptions.map((assumption) => (
-                      <p
-                        key={assumption}
-                        style={{
-                          color: '#8995a8',
-                          fontSize: '13px',
-                          lineHeight: 1.6,
-                        }}
-                      >
-                        • {assumption}
-                      </p>
-                    ))}
+                  <div>
+                    <h3 className="subsection-title">Calculation assumptions</h3>
+                    <ul className="assumption-list">
+                      {result.assumptions.map((assumption) => (
+                        <li key={assumption}>{assumption}</li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
               ))}
@@ -695,7 +626,7 @@ function WorkloadForm() {
               <SaveReport results={successfulResults} />
 
               {results.some((result) => result.error) && (
-                <p role="alert" style={{ color: '#e7b85c' }}>
+                <p className="unavailable-message" role="alert">
                   Some workloads could not be calculated because pricing
                   information was unavailable.
                 </p>

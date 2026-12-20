@@ -1,27 +1,37 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
+
 :root {
   font-family: 'DM Sans', sans-serif;
-  color: #e8edf5;
-  background: #080d17;
+  color: #1c2b26;
+  background: #f3f4ee;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --bg: #080d17;
-  --surface: #101827;
-  --surface-raised: #151f30;
-  --border: rgba(148, 163, 184, 0.13);
-  --text-primary: #e8edf5;
-  --text-secondary: #8995a8;
-  --accent: #54d6e8;
-  --accent-soft: rgba(84, 214, 232, 0.12);
-  --success: #54d6a0;
+  --bg: #f3f4ee;
+  --surface: #ffffff;
+  --surface-raised: #f8f9f4;
+  --border: #e2e7df;
+  --text-primary: #1c2b26;
+  --text-secondary: #68766f;
+  --accent: #28614d;
+  --accent-soft: #e8f0e9;
+  --success: #348263;
+  --success-soft: #e8f3eb;
+  --ink: #14251f;
+  --lime: #d7ed8a;
+  --warning: #9c691d;
+  --danger: #a8463e;
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
@@ -41,6 +51,15 @@ button {
   cursor: pointer;
 }
 
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid rgba(40, 97, 77, 0.35);
+  outline-offset: 3px;
+}
+
 a {
   color: inherit;
   text-decoration: none;
@@ -48,4 +67,9 @@ a {
 
 #root {
   min-height: 100vh;
+}
+
+::selection {
+  color: var(--ink);
+  background: var(--lime);
 }

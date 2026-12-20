@@ -24,6 +24,9 @@ export default function PlainEnglishIntake({ onImport }: Props) {
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [messageTone, setMessageTone] = useState<'info' | 'error' | 'success'>(
+    'info',
+  )
   const [preview, setPreview] = useState<ParsedLine[] | null>(null)
   const requestInProgress = useRef(false)
 
@@ -32,14 +35,17 @@ export default function PlainEnglishIntake({ onImport }: Props) {
 
     setPreview(null)
     setMessage('')
+    setMessageTone('info')
 
     if (description.trim().length < 5) {
       setMessage('Please describe your workload in at least 5 characters.')
+      setMessageTone('error')
       return
     }
 
     if (description.length > 4000) {
       setMessage('Keep the description under 4,000 characters.')
+      setMessageTone('error')
       return
     }
 
@@ -92,7 +98,9 @@ export default function PlainEnglishIntake({ onImport }: Props) {
       setMessage(
         'Review the extracted values below. Fields marked as inferred were estimated by AI.',
       )
+      setMessageTone('info')
     } catch (error) {
+      setMessageTone('error')
       if (error instanceof Error && error.name === 'AbortError') {
         setMessage('AI intake timed out. Please try again or use the manual form.')
       } else if (error instanceof TypeError) {
@@ -158,23 +166,28 @@ export default function PlainEnglishIntake({ onImport }: Props) {
     setMessage(
       'Imported into the manual form. Complete any blank fields and validate before calculating.',
     )
+    setMessageTone('success')
     setPreview(null)
   }
 
   return (
-    <section className="intake-card" aria-labelledby="plain-intake-title">
+    <section
+      className="intake-card"
+      aria-labelledby="plain-intake-title"
+      aria-busy={busy}
+    >
       <div className="intake-heading">
         <div>
-          <span className="step-label">OPTIONAL AI ASSIST</span>
+          <span className="step-label">OPTIONAL · AI-ASSISTED SETUP</span>
           <h3 id="plain-intake-title">
-            Describe your workload in plain English
+            Start with a description
           </h3>
           <p>
-            Example: We make 80,000 support requests each month using GPT-6.2
-            Sol, with about 1,500 input and 300 output tokens per request.
+            Describe your providers, volume, and typical token use. We’ll
+            translate it into fields you can review before calculating.
           </p>
         </div>
-        <span className="ai-pill">AI-powered</span>
+        <span className="ai-pill">Optional AI assist</span>
       </div>
 
       <label className="sr-only" htmlFor="workload-description">
@@ -184,15 +197,15 @@ export default function PlainEnglishIntake({ onImport }: Props) {
       <textarea
         id="workload-description"
         maxLength={4000}
-        rows={4}
+        rows={3}
         value={description}
         onChange={(event) => setDescription(event.target.value)}
-        placeholder="Describe providers, models, request volume, token usage, task type and any requests that can wait..."
+        placeholder="For example: 80,000 customer-support requests each month, around 1,500 input tokens and 300 output tokens per request..."
       />
 
       <div className="intake-actions">
         <span>
-          {description.length}/4,000 characters · Manual entry always available
+          {description.length.toLocaleString()}/4,000 characters
         </span>
         <button
           type="button"
@@ -200,12 +213,16 @@ export default function PlainEnglishIntake({ onImport }: Props) {
           onClick={extract}
           disabled={busy}
         >
-          {busy ? 'Extracting…' : 'Extract workload details →'}
+          {busy ? 'Reading workload…' : 'Review extracted details'}
         </button>
       </div>
 
       {message && (
-        <p className="intake-message" role="status">
+        <p
+          className="intake-message"
+          data-state={messageTone}
+          role={messageTone === 'error' ? 'alert' : 'status'}
+        >
           {message}
         </p>
       )}
@@ -253,7 +270,7 @@ export default function PlainEnglishIntake({ onImport }: Props) {
             className="primary-button"
             onClick={useExtracted}
           >
-            Use these details in the form
+            Add details to the form
           </button>
         </div>
       )}

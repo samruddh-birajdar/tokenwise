@@ -12,12 +12,15 @@ export default function SaveReport({ results }: Props) {
   const [busy, setBusy] = useState(false)
   const [shareUrl, setShareUrl] = useState('')
   const [message, setMessage] = useState('')
+  const [messageTone, setMessageTone] = useState<'success' | 'error'>('success')
+  const [copyMessage, setCopyMessage] = useState('')
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
     setMessage('')
     setShareUrl('')
+    setCopyMessage('')
 
     try {
       const response = await fetch('/api/save-report', {
@@ -59,7 +62,9 @@ export default function SaveReport({ results }: Props) {
           ? 'Report saved. A link has been sent to your email.'
           : 'Report saved. Email delivery is not configured yet; use the share link below.',
       )
+      setMessageTone('success')
     } catch (error) {
+      setMessageTone('error')
       setMessage(
         error instanceof Error ? error.message : 'Unable to save report.',
       )
@@ -68,8 +73,17 @@ export default function SaveReport({ results }: Props) {
     }
   }
 
+  async function copyShareLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setCopyMessage('Link copied to clipboard.')
+    } catch {
+      setCopyMessage('Could not copy automatically. Select and copy the link.')
+    }
+  }
+
   return (
-    <section className="workload-card save-report-card">
+    <section className="workload-card save-report-card" aria-busy={busy}>
       <div>
         <span className="step-label">KEEP YOUR RESULTS</span>
         <h3>Save and share this report</h3>
@@ -139,24 +153,35 @@ export default function SaveReport({ results }: Props) {
       </form>
 
       {message && (
-        <p className="intake-message" role="status">
+        <p
+          className="intake-message"
+          data-state={messageTone}
+          role={messageTone === 'error' ? 'alert' : 'status'}
+        >
           {message}
         </p>
       )}
 
       {shareUrl && (
-        <div className="share-link">
-          <a href={shareUrl} target="_blank" rel="noreferrer">
-            {shareUrl}
-          </a>
-          <button
-            type="button"
-            className="add-workload"
-            onClick={() => navigator.clipboard.writeText(shareUrl)}
-          >
-            Copy link
-          </button>
-        </div>
+        <>
+          <div className="share-link">
+            <a href={shareUrl} target="_blank" rel="noreferrer">
+              {shareUrl}
+            </a>
+            <button
+              type="button"
+              className="add-workload"
+              onClick={() => void copyShareLink()}
+            >
+              Copy link
+            </button>
+          </div>
+          {copyMessage && (
+            <p className="intake-message" role="status">
+              {copyMessage}
+            </p>
+          )}
+        </>
       )}
     </section>
   )

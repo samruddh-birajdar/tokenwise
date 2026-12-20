@@ -7,16 +7,16 @@ function Sidebar() {
       </div>
 
       <div className="sidebar-section">
-        <p className="sidebar-label">WORKSPACE</p>
+        <p className="sidebar-label">YOUR WORKSPACE</p>
 
-        <nav>
+        <nav aria-label="Workspace">
           <a href="#" className="nav-item active">
-            <span>◈</span>
+            <span aria-hidden="true">◈</span>
             Cost Optimizer
           </a>
 
           <a href="#" className="nav-item">
-            <span>▤</span>
+            <span aria-hidden="true">▤</span>
             Saved Reports
           </a>
         </nav>
