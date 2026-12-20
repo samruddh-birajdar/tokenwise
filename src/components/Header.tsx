@@ -9,14 +9,14 @@ function Header() {
         <h1>Understand your LLM spending.</h1>
 
         <p>
-          Map your AI workload and discover where you can reduce costs
-          without compromising quality.
+          Model the economics of your AI workload, compare priced alternatives,
+          and see where practical savings could change your monthly bill.
         </p>
       </div>
 
       <div className="header-status">
-        <span className="status-dot"></span>
-        Pricing intelligence
+        <span className="status-dot" aria-hidden="true"></span>
+        Model pricing catalog
       </div>
     </header>
   )

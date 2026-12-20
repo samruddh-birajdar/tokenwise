@@ -65,17 +65,20 @@ export default function PublicReport({ reportId }: { reportId: string }) {
     return (
       <main className="public-report">
         <a href="/">← TokenWise</a>
-        <h1>Report unavailable</h1>
-        <p>{error}</p>
+        <div className="public-error" role="alert">
+          <span className="step-label">SHARED COST ANALYSIS</span>
+          <h1>Report unavailable</h1>
+          <p>{error}</p>
+        </div>
       </main>
     )
   }
 
   if (!report) {
     return (
-      <main className="public-report">
+      <main className="public-report" aria-busy="true">
         <a href="/">← TokenWise</a>
-        <p>Loading report…</p>
+        <p className="report-loading" role="status">Loading your cost analysis…</p>
       </main>
     )
   }
